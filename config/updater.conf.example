@@ -45,7 +45,10 @@
 #NOTIFY_COMMAND='curl -fsS -H "Title: Compose update $UPDATER_STATUS" --data-binary @- https://ntfy.sh/your-topic'
 #NOTIFY_COMMAND='mail -s "Compose update $UPDATER_STATUS" admin@example.com'
 
-# When to run NOTIFY_COMMAND: never, failure, change (failure or at least
+# Telegram token and chat ID file (see notifications.env.example).
+#NOTIFY_ENV=/etc/docker-compose-updater/notifications.env
+
+# When to send notifications (NOTIFY_COMMAND and Telegram): never, failure, change (failure or at least
 # one project updated), or always.
 #NOTIFY_ON=failure
 

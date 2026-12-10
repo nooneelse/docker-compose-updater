@@ -47,6 +47,13 @@ else
     echo "Keeping existing /etc/docker-compose-updater/updater.conf unchanged."
 fi
 
+if [[ ! -e /etc/docker-compose-updater/notifications.env ]]; then
+    install -o root -g root -m 0600 \
+        "$ROOT_DIR/config/notifications.env.example" \
+        /etc/docker-compose-updater/notifications.env
+    echo "Created /etc/docker-compose-updater/notifications.env for optional Telegram notifications."
+fi
+
 /usr/local/sbin/docker-compose-weekly-update --apply-schedule
 systemctl enable --now docker-compose-weekly-update.timer
 

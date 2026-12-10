@@ -34,7 +34,7 @@ A Bash script and a systemd timer. No updater container, no daemon, no agent.
 | 🧩 **Native file discovery** | `compose.override.yaml` and `COMPOSE_FILE` from `.env` apply exactly as with a manual `docker compose up`. |
 | ⏱️ **Time limits** | Kills any docker command that runs too long, so one stuck pull cannot block the run. |
 | 🧹 **Image cleanup** | Removes dangling images afterwards so old layers do not fill the disk. |
-| 🔔 **Notifications** | Prints a summary of updated, unchanged, and failed projects and can pipe it to any command. |
+| 🔔 **Notifications** | Prints a summary of updated, unchanged, and failed projects and can send it to Telegram or pipe it to any command. |
 | 🔒 **Safe to schedule** | Uses a lock against overlapping runs, logs to the systemd journal, and exits non-zero on failure. |
 
 ### 🔄 How a run works
@@ -103,10 +103,10 @@ sudo ./install.sh
 The installer:
 
 - copies the script to `/usr/local/sbin/docker-compose-weekly-update` and the units to `/etc/systemd/system/`;
-- creates `/etc/docker-compose-updater/projects` and `/etc/docker-compose-updater/updater.conf` with commented examples, if they do not exist;
+- creates `/etc/docker-compose-updater/projects` and `/etc/docker-compose-updater/updater.conf` with commented examples, plus an empty `notifications.env` for Telegram, if they do not exist;
 - applies the configured schedule and enables the timer.
 
-It never overwrites an existing allowlist or settings file, so it is safe to re-run after pulling a newer version of this repository. The initial allowlist contains no active paths; add your real project paths before the first scheduled run.
+It never overwrites an existing allowlist, settings file, or Telegram file, so it is safe to re-run after pulling a newer version of this repository. The initial allowlist contains no active paths; add your real project paths before the first scheduled run.
 
 <details>
 <summary><b>Repository layout</b></summary>
@@ -117,6 +117,7 @@ It never overwrites an existing allowlist or settings file, so it is safe to re-
 ├── LICENSE
 ├── install.sh
 ├── config/
+│   ├── notifications.env.example
 │   ├── projects.example
 │   └── updater.conf.example
 ├── scripts/
@@ -147,6 +148,7 @@ Add one **absolute directory path** per line. Each directory must contain `compo
 
 - Blank lines and lines beginning with `#` are ignored.
 - A directory listed twice is updated once.
+- A project is refused if its directory or Compose files are writable by group or others. Fix with `chmod go-w`.
 - Compose runs from each project directory, so its `.env` file, override files, and relative paths resolve from there.
 
 > [!TIP]
@@ -212,9 +214,17 @@ Global settings live in `/etc/docker-compose-updater/updater.conf`. Every settin
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `NOTIFY_COMMAND` | empty | Shell command that receives the run summary on stdin. |
+| `NOTIFY_ENV` | `/etc/docker-compose-updater/notifications.env` | Telegram settings file. |
 | `NOTIFY_ON` | `failure` | `never`, `failure`, `change` (a failure, or at least one project updated), or `always`. |
 
-The command has 60 seconds to finish and runs with these variables in its environment:
+For Telegram, fill in `/etc/docker-compose-updater/notifications.env` (keep it owned by root, mode `600`). Telegram follows `NOTIFY_ON` too, so set `NOTIFY_ON=always` to get a message after every run. It needs `curl`.
+
+```bash
+TELEGRAM_BOT_TOKEN="123456:your-bot-token"
+TELEGRAM_CHAT_ID="123456789"
+```
+
+`NOTIFY_COMMAND` has 60 seconds to finish and runs with these variables in its environment:
 
 | Variable | Value |
 | --- | --- |

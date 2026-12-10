@@ -12,5 +12,7 @@ ExecStart=/usr/local/sbin/docker-compose-weekly-update
 # Backstop for the whole run; per-command limits come from COMMAND_TIMEOUT.
 TimeoutStartSec=6h
 UMask=0027
+PrivateTmp=true
+ProtectSystem=full
 StandardOutput=journal
 StandardError=journal

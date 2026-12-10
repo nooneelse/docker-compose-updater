@@ -13,6 +13,7 @@ id_ed25519*
 # Real configuration (only the *.example files belong in the repository)
 config/projects
 config/updater.conf
+config/notifications.env
 
 # Logs
 *.log

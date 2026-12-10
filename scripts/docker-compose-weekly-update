@@ -8,7 +8,7 @@ readonly EXIT_FAILED=1 EXIT_USAGE=2 EXIT_LOCKED=75
 readonly SETTINGS=(
     PROJECTS_FILE LOCK_FILE LOCK_WAIT WAIT_TIMEOUT COMMAND_TIMEOUT
     REMOVE_ORPHANS PRUNE_IMAGES PRUNE_UNTIL NOTIFY_COMMAND NOTIFY_ON DRY_RUN
-    SCHEDULE SCHEDULE_RANDOM_DELAY
+    SCHEDULE SCHEDULE_RANDOM_DELAY NOTIFY_ENV
 )
 readonly TIMER_UNIT=docker-compose-weekly-update.timer
 
@@ -55,12 +55,46 @@ strip_trailing_slashes() {
     printf '%s' "$path"
 }
 
+# True unless the file is owned by root and closed to group and other writes.
+# Only enforced as root, which is when sourcing such a file is dangerous.
+unsafe_for_root() {
+    (( EUID == 0 )) && [[ -z "$(find -H "$1" -maxdepth 0 -user root ! -perm /022)" ]]
+}
+
+# True if the path is writable by group or others.
+open_to_others() {
+    [[ -n "$(find -H "$1" -maxdepth 0 -perm /022)" ]]
+}
+
+# Send the message to Telegram if NOTIFY_ENV provides a token and chat ID.
+# Runs in a subshell so the sourced file cannot change the script's settings.
+notify_telegram() (
+    [[ -e "$NOTIFY_ENV" ]] || return 0
+    [[ -r "$NOTIFY_ENV" ]] || { echo "WARNING: Cannot read $NOTIFY_ENV" >&2; return 0; }
+    if unsafe_for_root "$NOTIFY_ENV"; then
+        echo "WARNING: $NOTIFY_ENV must be owned by root and not writable by group or others." >&2
+        return 0
+    fi
+    TELEGRAM_BOT_TOKEN="" TELEGRAM_CHAT_ID=""
+    # shellcheck source=/dev/null
+    source "$NOTIFY_ENV"
+    [[ -n "$TELEGRAM_BOT_TOKEN" && -n "$TELEGRAM_CHAT_ID" ]] || return 0
+    command -v curl >/dev/null || { echo "WARNING: curl is missing; Telegram notification skipped." >&2; return 0; }
+    # The URL holds the token, so pass it on stdin to keep it out of "ps".
+    # Telegram rejects messages longer than 4096 characters.
+    curl --silent --show-error --fail --max-time 15 --config - \
+        --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+        --data-urlencode "text=${1:0:4000}" \
+        >/dev/null <<<"url = \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\"" ||
+        echo "WARNING: Telegram notification failed." >&2
+)
+
 load_config() {
     local file="$1" var
     local -A from_env=()
 
     # The file is sourced, so as root it must not be editable by anyone else.
-    if (( EUID == 0 )) && [[ -z "$(find "$file" -maxdepth 0 -user root ! -perm /022)" ]]; then
+    if unsafe_for_root "$file"; then
         die "$file must be owned by root and not writable by group or others."
     fi
 
@@ -184,6 +218,7 @@ PRUNE_IMAGES="${PRUNE_IMAGES:-dangling}"
 PRUNE_UNTIL="${PRUNE_UNTIL:-168h}"
 NOTIFY_COMMAND="${NOTIFY_COMMAND:-}"
 NOTIFY_ON="${NOTIFY_ON:-failure}"
+NOTIFY_ENV="${NOTIFY_ENV:-/etc/docker-compose-updater/notifications.env}"
 DRY_RUN="${cli_dry_run:-${DRY_RUN:-no}}"
 SCHEDULE="${SCHEDULE:-Sun *-*-* 04:00:00}"
 SCHEDULE_RANDOM_DELAY="${SCHEDULE_RANDOM_DELAY:-15m}"
@@ -274,12 +309,14 @@ update_project() {
         return 0
     fi
 
-    local compose=(docker compose) file found=0
+    local compose=(docker compose) file found=0 checked=("$project")
     if [[ -n "$files" ]]; then
         local file_list
         IFS=, read -ra file_list <<<"$files"
         for file in "${file_list[@]}"; do
             compose+=(-f "$file")
+            [[ "$file" == /* ]] || file="$project/$file"
+            checked+=("$file")
         done
     else
         # No -f here: Compose then merges compose.override.* and honours
@@ -288,7 +325,7 @@ update_project() {
         for file in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
             if [[ -f "$project/$file" ]]; then
                 found=1
-                break
+                checked+=("$project/$file" "$project/${file%.*}.override.yaml" "$project/${file%.*}.override.yml")
             fi
         done
         if (( ! found )); then
@@ -296,6 +333,14 @@ update_project() {
             return 0
         fi
     fi
+
+    # Whoever can write these files controls what gets deployed as root.
+    for file in "${checked[@]}"; do
+        if [[ -e "$file" ]] && open_to_others "$file"; then
+            fail "$project" "Writable by group or others: $file"
+            return 0
+        fi
+    done
 
     cd "$project"
 
@@ -394,6 +439,9 @@ case "$NOTIFY_ON" in
     change) if [[ "$status" == failure ]] || (( ${#updated[@]} > 0 )); then send=1; fi ;;
     failure) if [[ "$status" == failure ]]; then send=1; fi ;;
 esac
+if (( send && ! dry_run )); then
+    notify_telegram "$summary"
+fi
 if (( send && ! dry_run )) && [[ -n "$NOTIFY_COMMAND" ]]; then
     UPDATER_STATUS="$status" \
         UPDATER_UPDATED="${#updated[@]}" \
