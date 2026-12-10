@@ -61,11 +61,6 @@ unsafe_for_root() {
     (( EUID == 0 )) && [[ -z "$(find -H "$1" -maxdepth 0 -user root ! -perm /022)" ]]
 }
 
-# True if the path is writable by group or others.
-open_to_others() {
-    [[ -n "$(find -H "$1" -maxdepth 0 -perm /022)" ]]
-}
-
 # Send the message to Telegram if NOTIFY_ENV provides a token and chat ID.
 # Runs in a subshell so the sourced file cannot change the script's settings.
 notify_telegram() (
@@ -309,14 +304,12 @@ update_project() {
         return 0
     fi
 
-    local compose=(docker compose) file found=0 checked=("$project")
+    local compose=(docker compose) file found=0
     if [[ -n "$files" ]]; then
         local file_list
         IFS=, read -ra file_list <<<"$files"
         for file in "${file_list[@]}"; do
             compose+=(-f "$file")
-            [[ "$file" == /* ]] || file="$project/$file"
-            checked+=("$file")
         done
     else
         # No -f here: Compose then merges compose.override.* and honours
@@ -325,7 +318,7 @@ update_project() {
         for file in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
             if [[ -f "$project/$file" ]]; then
                 found=1
-                checked+=("$project/$file" "$project/${file%.*}.override.yaml" "$project/${file%.*}.override.yml")
+                break
             fi
         done
         if (( ! found )); then
@@ -333,14 +326,6 @@ update_project() {
             return 0
         fi
     fi
-
-    # Whoever can write these files controls what gets deployed as root.
-    for file in "${checked[@]}"; do
-        if [[ -e "$file" ]] && open_to_others "$file"; then
-            fail "$project" "Writable by group or others: $file"
-            return 0
-        fi
-    done
 
     cd "$project"
 

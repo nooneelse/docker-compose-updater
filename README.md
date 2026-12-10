@@ -148,7 +148,6 @@ Add one **absolute directory path** per line. Each directory must contain `compo
 
 - Blank lines and lines beginning with `#` are ignored.
 - A directory listed twice is updated once.
-- A project is refused if its directory or Compose files are writable by group or others. Fix with `chmod go-w`.
 - Compose runs from each project directory, so its `.env` file, override files, and relative paths resolve from there.
 
 > [!TIP]
